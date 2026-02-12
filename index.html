@@ -1,0 +1,488 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>2048 — Telegram Mini App</title>
+
+  <!-- Telegram WebApp API -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+
+  <style>
+    :root {
+      --bg: #0f0f10;
+      --panel: #17181a;
+      --text: #eaeaea;
+      --muted: #a7a7a7;
+      --tile: #222326;
+      --gap: 10px;
+      --radius: 16px;
+      --cell: 72px;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      min-height: 100vh;
+      padding: 16px;
+    }
+
+    .app {
+      width: min(420px, 100%);
+      background: var(--panel);
+      border-radius: var(--radius);
+      padding: 14px;
+      box-shadow: 0 10px 30px rgba(0,0,0,.35);
+    }
+
+    .top {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 12px;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    .title h1 {
+      font-size: 22px;
+      margin: 0;
+      line-height: 1.1;
+    }
+    .title p { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+
+    .scores {
+      display: grid;
+      grid-auto-flow: column;
+      gap: 8px;
+      align-items: stretch;
+    }
+    .badge {
+      background: #101114;
+      border: 1px solid rgba(255,255,255,.07);
+      border-radius: 12px;
+      padding: 8px 10px;
+      min-width: 92px;
+      text-align: right;
+    }
+    .badge .label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+    .badge .value { font-size: 18px; font-weight: 700; margin-top: 2px; }
+
+    .actions {
+      display: flex;
+      gap: 8px;
+      margin: 10px 0 12px;
+    }
+    button {
+      appearance: none;
+      border: 1px solid rgba(255,255,255,.10);
+      background: #101114;
+      color: var(--text);
+      padding: 10px 12px;
+      border-radius: 12px;
+      cursor: pointer;
+      font-weight: 600;
+      flex: 1;
+    }
+    button:active { transform: translateY(1px); }
+
+    .board-wrap {
+      background: #101114;
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius: var(--radius);
+      padding: var(--gap);
+      position: relative;
+      overflow: hidden;
+      touch-action: none; /* важно для свайпов */
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(4, var(--cell));
+      grid-template-rows: repeat(4, var(--cell));
+      gap: var(--gap);
+      justify-content: center;
+    }
+
+    .cell {
+      width: var(--cell);
+      height: var(--cell);
+      border-radius: 14px;
+      background: rgba(255,255,255,.06);
+    }
+
+    .tiles {
+      position: absolute;
+      inset: var(--gap);
+      pointer-events: none;
+    }
+
+    .tile {
+      position: absolute;
+      width: var(--cell);
+      height: var(--cell);
+      border-radius: 14px;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 26px;
+      transition: transform 120ms ease-in-out;
+      will-change: transform;
+      color: #111;
+    }
+
+    .overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(16,17,20,.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 18px;
+    }
+    .overlay.show { display: flex; }
+    .overlay .card {
+      background: #0f1013;
+      border: 1px solid rgba(255,255,255,.10);
+      border-radius: 16px;
+      padding: 16px;
+      width: min(300px, 92%);
+    }
+    .overlay h2 { margin: 0 0 6px; }
+    .overlay p { margin: 0 0 12px; color: var(--muted); }
+
+    .hint {
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.35;
+    }
+
+    @media (max-width: 380px) {
+      :root { --cell: 64px; --gap: 8px; }
+      .tile { font-size: 22px; }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="app">
+    <div class="top">
+      <div class="title">
+        <h1>2048</h1>
+        <p>Свайпай или используй стрелки</p>
+      </div>
+      <div class="scores">
+        <div class="badge">
+          <div class="label">Score</div>
+          <div class="value" id="score">0</div>
+        </div>
+        <div class="badge">
+          <div class="label">Best</div>
+          <div class="value" id="best">0</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button id="newGame">Новая игра</button>
+      <button id="undo" title="MVP: пока без undo" disabled>Undo</button>
+    </div>
+
+    <div class="board-wrap" id="boardWrap">
+      <div class="grid" id="grid"></div>
+      <div class="tiles" id="tiles"></div>
+
+      <div class="overlay" id="overlay">
+        <div class="card">
+          <h2 id="overlayTitle">Игра окончена</h2>
+          <p id="overlayText">Ходов больше нет.</p>
+          <button id="restart">Начать заново</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="hint">
+      Подсказка: в Telegram лучше работает свайп. На десктопе — стрелки клавиатуры.
+    </div>
+  </div>
+
+<script>
+(() => {
+  // --- Telegram WebApp bootstrap ---
+  const tg = window.Telegram?.WebApp;
+  if (tg) {
+    tg.ready();
+    tg.expand();
+    // подстроим цвета под тему телеги, если есть
+    const p = tg.themeParams || {};
+    if (p.bg_color) document.documentElement.style.setProperty('--bg', p.bg_color);
+    if (p.text_color) document.documentElement.style.setProperty('--text', p.text_color);
+    if (p.hint_color) document.documentElement.style.setProperty('--muted', p.hint_color);
+    if (p.secondary_bg_color) document.documentElement.style.setProperty('--panel', p.secondary_bg_color);
+  }
+
+  // --- DOM ---
+  const gridEl = document.getElementById('grid');
+  const tilesEl = document.getElementById('tiles');
+  const scoreEl = document.getElementById('score');
+  const bestEl = document.getElementById('best');
+  const overlayEl = document.getElementById('overlay');
+  const overlayTitleEl = document.getElementById('overlayTitle');
+  const overlayTextEl = document.getElementById('overlayText');
+  const boardWrap = document.getElementById('boardWrap');
+
+  // --- constants ---
+  const SIZE = 4;
+  const LS_BEST = 'tg_2048_best';
+
+  // --- state ---
+  let board = makeEmpty();
+  let score = 0;
+  let best = Number(localStorage.getItem(LS_BEST) || 0);
+
+  // --- init grid background cells ---
+  for (let i = 0; i < SIZE * SIZE; i++) {
+    const c = document.createElement('div');
+    c.className = 'cell';
+    gridEl.appendChild(c);
+  }
+
+  // --- helpers ---
+  function makeEmpty() {
+    return Array.from({ length: SIZE }, () => Array(SIZE).fill(0));
+  }
+
+  function randEmptyCell() {
+    const empties = [];
+    for (let r = 0; r < SIZE; r++) {
+      for (let c = 0; c < SIZE; c++) {
+        if (board[r][c] === 0) empties.push([r,c]);
+      }
+    }
+    if (!empties.length) return null;
+    return empties[Math.floor(Math.random() * empties.length)];
+  }
+
+  function spawn() {
+    const cell = randEmptyCell();
+    if (!cell) return false;
+    const [r,c] = cell;
+    board[r][c] = Math.random() < 0.9 ? 2 : 4;
+    return true;
+  }
+
+  function clone(b) {
+    return b.map(row => row.slice());
+  }
+
+  function boardsEqual(a,b) {
+    for (let r=0;r<SIZE;r++) for (let c=0;c<SIZE;c++) if (a[r][c]!==b[r][c]) return false;
+    return true;
+  }
+
+  function setBest(v) {
+    best = Math.max(best, v);
+    localStorage.setItem(LS_BEST, String(best));
+    bestEl.textContent = best;
+  }
+
+  function updateScore(delta) {
+    score += delta;
+    scoreEl.textContent = score;
+    setBest(score);
+  }
+
+  function colorFor(value) {
+    // приятная шкала: HSL по лог2
+    const k = Math.log2(value);
+    const hue = (45 - k * 8);   // чем больше значение, тем темнее/краснее
+    const sat = 80;
+    const light = Math.max(25, 72 - k * 3);
+    return `hsl(${hue} ${sat}% ${light}%)`;
+  }
+
+  function textColorFor(value) {
+    return value >= 8 ? '#111' : '#111';
+  }
+
+  function posToTransform(r,c) {
+    // tile layer inset = gap, так что считаем от (0,0)
+    const styles = getComputedStyle(document.documentElement);
+    const cell = parseFloat(styles.getPropertyValue('--cell'));
+    const gap = parseFloat(styles.getPropertyValue('--gap'));
+    const x = c * (cell + gap);
+    const y = r * (cell + gap);
+    return `translate(${x}px, ${y}px)`;
+  }
+
+  function render() {
+    tilesEl.innerHTML = '';
+    for (let r=0;r<SIZE;r++) {
+      for (let c=0;c<SIZE;c++) {
+        const v = board[r][c];
+        if (!v) continue;
+        const t = document.createElement('div');
+        t.className = 'tile';
+        t.textContent = v;
+        t.style.background = colorFor(v);
+        t.style.color = textColorFor(v);
+        t.style.transform = posToTransform(r,c);
+        tilesEl.appendChild(t);
+      }
+    }
+    scoreEl.textContent = score;
+    bestEl.textContent = best;
+  }
+
+  function showOverlay(title, text) {
+    overlayTitleEl.textContent = title;
+    overlayTextEl.textContent = text;
+    overlayEl.classList.add('show');
+  }
+  function hideOverlay() {
+    overlayEl.classList.remove('show');
+  }
+
+  // --- move logic (compress + merge like 2048) ---
+  function slideAndMerge(line) {
+    const arr = line.filter(x => x !== 0);
+    let gained = 0;
+    for (let i = 0; i < arr.length - 1; i++) {
+      if (arr[i] !== 0 && arr[i] === arr[i+1]) {
+        arr[i] *= 2;
+        gained += arr[i];
+        arr[i+1] = 0;
+        i++;
+      }
+    }
+    const merged = arr.filter(x => x !== 0);
+    while (merged.length < SIZE) merged.push(0);
+    return { merged, gained };
+  }
+
+  function move(dir) {
+    // dir: 'left'|'right'|'up'|'down'
+    const before = clone(board);
+    let gainedTotal = 0;
+
+    const getLine = (i) => {
+      if (dir === 'left')  return board[i].slice();
+      if (dir === 'right') return board[i].slice().reverse();
+      if (dir === 'up')    return board.map(row => row[i]);
+      if (dir === 'down')  return board.map(row => row[i]).reverse();
+    };
+
+    const setLine = (i, line) => {
+      if (dir === 'left') board[i] = line.slice();
+      if (dir === 'right') board[i] = line.slice().reverse();
+      if (dir === 'up') for (let r=0;r<SIZE;r++) board[r][i] = line[r];
+      if (dir === 'down') {
+        const rev = line.slice().reverse();
+        for (let r=0;r<SIZE;r++) board[r][i] = rev[r];
+      }
+    };
+
+    for (let i=0;i<SIZE;i++) {
+      const line = getLine(i);
+      const { merged, gained } = slideAndMerge(line);
+      gainedTotal += gained;
+      setLine(i, merged);
+    }
+
+    const changed = !boardsEqual(before, board);
+    if (!changed) return false;
+
+    updateScore(gainedTotal);
+    spawn();
+    render();
+
+    if (hasWon()) showOverlay('Ты выиграл!', 'Есть 2048. Можно продолжить или начать заново.');
+    else if (!canMove()) showOverlay('Игра окончена', 'Ходов больше нет.');
+    return true;
+  }
+
+  function hasWon() {
+    for (let r=0;r<SIZE;r++) for (let c=0;c<SIZE;c++) if (board[r][c] === 2048) return true;
+    return false;
+  }
+
+  function canMove() {
+    // есть пустые
+    for (let r=0;r<SIZE;r++) for (let c=0;c<SIZE;c++) if (board[r][c] === 0) return true;
+    // есть соседние одинаковые
+    for (let r=0;r<SIZE;r++) {
+      for (let c=0;c<SIZE;c++) {
+        const v = board[r][c];
+        if (r+1<SIZE && board[r+1][c]===v) return true;
+        if (c+1<SIZE && board[r][c+1]===v) return true;
+      }
+    }
+    return false;
+  }
+
+  function newGame() {
+    board = makeEmpty();
+    score = 0;
+    hideOverlay();
+    spawn();
+    spawn();
+    render();
+  }
+
+  // --- input: keyboard ---
+  window.addEventListener('keydown', (e) => {
+    const k = e.key;
+    if (k === 'ArrowLeft')  { e.preventDefault(); move('left'); }
+    if (k === 'ArrowRight') { e.preventDefault(); move('right'); }
+    if (k === 'ArrowUp')    { e.preventDefault(); move('up'); }
+    if (k === 'ArrowDown')  { e.preventDefault(); move('down'); }
+  }, { passive: false });
+
+  // --- input: swipe ---
+  let startX=0, startY=0, tracking=false;
+  const SWIPE = 18;
+
+  boardWrap.addEventListener('pointerdown', (e) => {
+    tracking = true;
+    startX = e.clientX;
+    startY = e.clientY;
+  });
+
+  boardWrap.addEventListener('pointermove', (e) => {
+    if (!tracking) return;
+    // ничего
+  });
+
+  boardWrap.addEventListener('pointerup', (e) => {
+    if (!tracking) return;
+    tracking = false;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    if (Math.abs(dx) < SWIPE && Math.abs(dy) < SWIPE) return;
+
+    if (Math.abs(dx) > Math.abs(dy)) {
+      move(dx > 0 ? 'right' : 'left');
+    } else {
+      move(dy > 0 ? 'down' : 'up');
+    }
+  });
+
+  boardWrap.addEventListener('pointercancel', () => tracking=false);
+
+  // --- buttons ---
+  document.getElementById('newGame').addEventListener('click', newGame);
+  document.getElementById('restart').addEventListener('click', newGame);
+
+  // --- start ---
+  bestEl.textContent = best;
+  newGame();
+})();
+</script>
+</body>
+</html>
